@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from . import notify, scoring
 from .filtre import dedupe, prefilter
-from .sources import SOURCES
+from .sources import SOURCES, call_search
 from .util import iso, redact, secrets_from, utcnow
 
 log = logging.getLogger("jobagent")
@@ -28,7 +28,7 @@ def collect(cfg, env, store, sources, secrets, now, sleep):
         for query in r["intitules"]:
             for place in r["lieux"]:
                 try:
-                    offers = module.search(query, place, r["rayon_km"], r["anciennete_max_jours"], env)
+                    offers = call_search(module, query, place, r, env)
                     found.extend(offers)
                     count += len(offers)
                     successes += 1

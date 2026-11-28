@@ -25,7 +25,7 @@ Remplace l'appli JobTracker (Next.js + PocketBase) par quelque chose de petit, l
 ## 3. Chaîne de traitement
 
 ```
-cron 07:00  ->  python -m jobagent run
+cron 09:15  ->  python -m jobagent run   (Fiore se rallume à 08:30 ; Ollama doit être prêt)
   1. charger config.yml + .env
   2. pour chaque source activée : rechercher (par intitulé x lieu), normaliser en Offer
   3. dédoublonner : même URL, ou même (entreprise, intitulé, ville) normalisés
@@ -44,8 +44,8 @@ cron 07:00  ->  python -m jobagent run
 | Source | Accès | Remarque |
 |---|---|---|
 | Adzuna | API officielle (clés gratuites) | pays `fr` |
-| Jooble | API officielle (clé gratuite) | |
-| France Travail | API officielle « Offres d'emploi » (OAuth2, identifiants gratuits) | à ajouter en second |
+| Jooble | API officielle (clé gratuite) | **désactivée** : essai réel du 25/11, ne couvre pas la France (renvoie des offres américaines, refuse `fr.jooble.org`) |
+| France Travail | API officielle « Offres d'emploi » (OAuth2, identifiants gratuits) | recherche par code INSEE + distance, texte complet des annonces ; codes dans `recherche.communes_insee` |
 
 Chaque source = un module qui expose `search(query, location, radius_km) -> list[Offer]`. Ajouter une source ne change rien d'autre.
 
@@ -58,6 +58,12 @@ Chaque source = un module qui expose `search(query, location, radius_km) -> list
 
 ### Résumé Telegram
 Un message : date, nombre d'offres nouvelles, puis les K meilleures (par défaut 5) : score, intitulé, entreprise, ville, télétravail, contrat, lien, une phrase d'explication. Si rien de nouveau : message d'une ligne. Si une source est en panne : une ligne le dit.
+
+### Constats de l'essai réel (25/11/2026)
+- Adzuna ne reconnaît pas toutes les communes : « Lens » fonctionne, « Courcelles-lès-Lens » renvoie 0. Adzuna exige tous les mots de la requête : « N1 »/« N2 » dans un intitulé ne donnent rien ; préférer « Technicien Support », « Support informatique ».
+- Adzuna ne fournit qu'un extrait de l'annonce : les scores sont plus fiables avec France Travail (texte complet).
+- Ollama (CT 112) tourne **sur processeur** : environ 20 s par offre avec `qwen2.5:7b`. Le plafond `offres_max_par_jour` borne la durée (40 offres = environ 15 min). En régime normal, une dizaine d'offres nouvelles par jour.
+- Un petit modèle note trop haut les offres hors sujet : un filtre sur le **titre** (`titre_exclu`, `titre_requis`) passe avant le score, et la commande `nettoyer` applique les règles aux offres déjà enregistrées.
 
 ## 4. Réglages (`config.yml`, versionné, sans secret)
 

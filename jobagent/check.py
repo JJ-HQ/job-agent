@@ -3,7 +3,7 @@ from pathlib import Path
 
 import requests
 
-from .sources import SOURCES
+from .sources import SOURCES, call_search
 from .util import redact, secrets_from
 
 
@@ -32,7 +32,7 @@ def run_checks(cfg, env, cv_path, get=requests.get, sources=None):
             add(f"source {name}", False, "clé manquante : " + ", ".join(missing))
             continue
         try:
-            offers = module.search(r["intitules"][0], r["lieux"][0], r["rayon_km"], r["anciennete_max_jours"], env)
+            offers = call_search(module, r["intitules"][0], r["lieux"][0], r, env)
             add(f"source {name}", True, f"{len(offers)} offre(s) pour « {r['intitules'][0]} »")
         except Exception as exc:
             add(f"source {name}", False, str(exc))

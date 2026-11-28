@@ -1,0 +1,38 @@
+{
+  "resultats": [
+    {
+      "id": "190ABCD",
+      "intitule": "Technicien support informatique (H/F)",
+      "description": "Vous assurez le support de niveau 2 des utilisateurs.\nEnvironnement Windows, Active Directory.\nTélétravail possible 1 jour par semaine.",
+      "dateCreation": "2026-11-26T09:12:44.000Z",
+      "lieuTravail": {"libelle": "62 - LENS", "commune": "62498"},
+      "entreprise": {"nom": "Exemple Services"},
+      "typeContrat": "CDI",
+      "typeContratLibelle": "Contrat à durée indéterminée",
+      "alternance": false,
+      "salaire": {"libelle": "Mensuel de 1900,00 Euros à 2300,00 Euros sur 12 mois"},
+      "origineOffre": {"origine": "1", "urlOrigine": "https://candidat.francetravail.fr/offres/recherche/detail/190ABCD"}
+    },
+    {
+      "id": "190EFGH",
+      "intitule": "Technicien de proximité en alternance",
+      "description": "Préparation d'un titre professionnel.",
+      "dateCreation": "2026-11-25T14:00:00.000Z",
+      "lieuTravail": {"libelle": "59 - LILLE"},
+      "entreprise": {},
+      "typeContrat": "CDD",
+      "alternance": true,
+      "origineOffre": {"origine": "2"}
+    },
+    {
+      "id": "190MIS1",
+      "intitule": "Technicien helpdesk",
+      "description": "Mission d'intérim de 3 mois.",
+      "dateCreation": "2026-11-24T08:00:00.000Z",
+      "lieuTravail": {"libelle": "62 - BETHUNE"},
+      "entreprise": {"nom": "Agence Intérim"},
+      "typeContrat": "MIS"
+    },
+    {"id": "190SANS", "description": "offre sans intitulé : ignorée"}
+  ]
+}

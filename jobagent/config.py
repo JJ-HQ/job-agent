@@ -16,6 +16,7 @@ DEFAULTS = {
         "mots_exclus": [],
         "titre_exclu": [],
         "titre_requis": [],
+        "communes_insee": {},
     },
     "sources": {"adzuna": True, "jooble": False, "france_travail": False},
     "scoring": {

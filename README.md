@@ -19,6 +19,9 @@ mkdir -p data && cp /chemin/vers/cv.txt data/cv.txt   # CV en texte brut
 |---|---|
 | `python -m jobagent check` | vérifie réglages, CV, chaque source, Ollama, Telegram (OK/KO, aucun secret affiché) |
 | `python -m jobagent run` | recherche, score, résumé Telegram (c'est ce que lance le cron) |
+| `python -m jobagent test-telegram` | envoie un message de test (affiche la raison exacte en cas d'échec) |
+| `python -m jobagent resume --jours 2` | renvoie le résumé des offres récentes |
+| `python -m jobagent nettoyer -v` | écarte les offres enregistrées qui ne respectent plus les règles de titre |
 | `python -m jobagent sources` | pour chaque source : activée ? clé présente (oui/NON) ? dernier succès, dernière erreur |
 | `python -m jobagent liste -n 20` | dernières offres enregistrées, avec score et statut |
 | `python -m jobagent statut ID postulée` | change le statut d'une offre (nouvelle, vue, intéressante, écartée, postulée) |

@@ -18,13 +18,15 @@ recherche:
   # Règles sur le TITRE seulement (début de mot : « technicien » couvre techniciens, technicienne)
   titre_exclu: ["commercial", "immobilier", "vendeur", "négociateur", "comptable", "manager", "directeur",
                 "responsable", "ingénieur", "architecte", "développeur", "chef de projet"]
+  # Codes INSEE des communes (France Travail cherche par code, pas par nom). Source : banatic.interieur.gouv.fr
+  communes_insee: {"Lens": "62498"}
   titre_requis: ["technicien", "support", "helpdesk", "help desk", "informatique", "système", "réseau",
                  "proximité", "maintenance", "assistance", "parc", "sav", "déploiement"]
 
 sources:
   adzuna: true
   jooble: false           # couverture France insuffisante (essai réel du 25/11) : à ne réactiver que si l'API s'améliore
-  france_travail: false   # module pas encore écrit
+  france_travail: true    # API officielle : texte complet des annonces, filtre par distance
 
 scoring:
   ollama_url: "http://192.168.20.224:11434"
