@@ -38,3 +38,13 @@ scoring:
 resume:
   meilleures_offres: 5
   score_minimum: 50
+
+web:
+  hote: "0.0.0.0"         # derrière le reverse-proxy local ; ne jamais ouvrir sur Internet
+  port: 8090
+  session_heures: 12
+
+preparation:
+  automatique: true       # après le « run », prépare un brouillon pour les meilleures offres (2 à 4 min chacune)
+  seuil: 70               # score minimum pour une préparation automatique
+  max_par_jour: 5

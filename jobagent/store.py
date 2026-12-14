@@ -4,8 +4,10 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .models import dedupe_key, url_key
+from .util import iso, utcnow
 
-STATUTS = ("nouvelle", "vue", "intéressante", "écartée", "postulée")
+STATUTS = ("nouvelle", "vue", "intéressante", "écartée", "postulée", "réponse", "sans suite", "refusée")
+SUIVIS = ("postulée", "réponse", "sans suite", "refusée")  # offres qui apparaissent dans « Candidatures »
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS offers (
@@ -25,6 +27,16 @@ CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY, started_at TEXT, finished_at TEXT, ok INTEGER,
     found INTEGER, new INTEGER, scored INTEGER, notes_json TEXT
 );
+CREATE TABLE IF NOT EXISTS suivi (
+    id INTEGER PRIMARY KEY, offer_id INTEGER NOT NULL, quand TEXT NOT NULL, statut TEXT NOT NULL, note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_suivi_offre ON suivi (offer_id);
+CREATE TABLE IF NOT EXISTS brouillons (
+    id INTEGER PRIMARY KEY, offer_id INTEGER NOT NULL, version INTEGER NOT NULL,
+    objet TEXT, lettre TEXT, mail TEXT, points_cv TEXT, questions TEXT, avertissements TEXT,
+    modele TEXT, prompt_version TEXT, cree_le TEXT NOT NULL, edite INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (offer_id, version)
+);
 CREATE TABLE IF NOT EXISTS source_status (
     source TEXT PRIMARY KEY, last_ok_at TEXT, last_count INTEGER,
     last_error_at TEXT, last_error TEXT
@@ -39,6 +51,10 @@ class Store:
         self.db = sqlite3.connect(str(path))
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        # migration d'une base créée avant la phase 2a : date du dernier changement de statut
+        if "statut_le" not in [r[1] for r in self.db.execute("PRAGMA table_info(offers)")]:
+            self.db.execute("ALTER TABLE offers ADD COLUMN statut_le TEXT")
+            self.db.commit()
 
     def close(self):
         self.db.close()
@@ -91,12 +107,33 @@ class Store:
         self.db.execute("UPDATE offers SET erreur=? WHERE id=?", (message[:300], offer_id))
         self.db.commit()
 
-    def set_statut(self, offer_id, statut):
+    def set_statut(self, offer_id, statut, note=None, quand=None):
+        """Change le statut, date le changement et le garde dans le journal (table suivi)."""
         if statut not in STATUTS:
             raise ValueError(f"statut inconnu : {statut} (attendu : {', '.join(STATUTS)})")
-        cur = self.db.execute("UPDATE offers SET statut=? WHERE id=?", (statut, offer_id))
+        quand = quand or iso(utcnow())
+        cur = self.db.execute("UPDATE offers SET statut=?, statut_le=? WHERE id=?", (statut, quand, offer_id))
+        if cur.rowcount == 1:
+            self.db.execute("INSERT INTO suivi (offer_id, quand, statut, note) VALUES (?,?,?,?)",
+                            (offer_id, quand, statut, (note or "").strip()[:300] or None))
         self.db.commit()
         return cur.rowcount == 1
+
+    def historique(self, offer_id):
+        rows = self.db.execute("SELECT * FROM suivi WHERE offer_id=? ORDER BY id DESC", (offer_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def candidatures(self):
+        """Offres sur lesquelles on a postulé (ou qui ont reçu une réponse), la plus récente d'abord."""
+        marques = ",".join("?" * len(SUIVIS))
+        rows = self.db.execute(
+            f"""SELECT o.*,
+                (SELECT quand FROM suivi s WHERE s.offer_id=o.id AND s.statut='postulée' ORDER BY s.id DESC LIMIT 1) AS postule_le,
+                (SELECT note FROM suivi s WHERE s.offer_id=o.id AND s.statut='postulée' ORDER BY s.id DESC LIMIT 1) AS note_postule,
+                (SELECT note FROM suivi s WHERE s.offer_id=o.id AND s.statut!='postulée' ORDER BY s.id DESC LIMIT 1) AS note_reponse
+                FROM offers o WHERE o.statut IN ({marques})
+                ORDER BY postule_le IS NULL, postule_le DESC, o.id DESC""", SUIVIS).fetchall()
+        return [dict(r) for r in rows]
 
     def nouvelles(self):
         return [dict(r) for r in self.db.execute("SELECT * FROM offers WHERE statut='nouvelle'")]
@@ -139,3 +176,97 @@ class Store:
 
     def sources_status(self):
         return {r["source"]: dict(r) for r in self.db.execute("SELECT * FROM source_status")}
+
+    # --- consultation (page web) ----------------------------------------
+    def a_traiter(self, seuil, limit=100):
+        rows = self.db.execute(
+            """SELECT * FROM offers WHERE statut IN ('nouvelle','vue','intéressante') AND score >= ?
+               ORDER BY score DESC, first_seen_at DESC, id DESC LIMIT ?""", (seuil, limit)).fetchall()
+        return [dict(r) for r in rows]
+
+    def sans_score(self, limit=20):
+        rows = self.db.execute(
+            """SELECT * FROM offers WHERE statut='nouvelle' AND score IS NULL
+               ORDER BY first_seen_at DESC, id DESC LIMIT ?""", (limit,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def rechercher(self, statut=None, score_min=None, source=None, texte=None, limit=50, offset=0, societe=None):
+        """Retourne (lignes, total). Tous les critères sont facultatifs et passés en paramètres SQL."""
+        where, args = [], []
+        if statut:
+            where.append("statut=?"); args.append(statut)
+        if score_min is not None:
+            where.append("score >= ?"); args.append(score_min)
+        if source:
+            where.append("source=?"); args.append(source)
+        if societe:
+            where.append("company=?"); args.append(societe)
+        if texte:
+            like = "%" + texte.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            where.append("(title LIKE ? ESCAPE '\\' OR company LIKE ? ESCAPE '\\' OR location LIKE ? ESCAPE '\\')")
+            args += [like, like, like]
+        clause = (" WHERE " + " AND ".join(where)) if where else ""
+        total = self.db.execute("SELECT COUNT(*) FROM offers" + clause, args).fetchone()[0]
+        rows = self.db.execute(
+            "SELECT * FROM offers" + clause + " ORDER BY first_seen_at DESC, id DESC LIMIT ? OFFSET ?",
+            args + [limit, offset]).fetchall()
+        return [dict(r) for r in rows], total
+
+    def compte_par_statut(self):
+        return {r[0]: r[1] for r in self.db.execute("SELECT statut, COUNT(*) FROM offers GROUP BY statut")}
+
+    def sources_connues(self):
+        return [r[0] for r in self.db.execute("SELECT DISTINCT source FROM offers ORDER BY source")]
+
+    def dernieres_executions(self, n=10):
+        rows = self.db.execute("SELECT * FROM runs ORDER BY id DESC LIMIT ?", (n,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def groupes(self, par):
+        """Regroupe les offres non écartées par source ou par société : (nom, nombre, meilleur score, nouvelles)."""
+        colonne = {"source": "source", "societe": "company"}[par]
+        rows = self.db.execute(
+            f"""SELECT {colonne} AS nom, COUNT(*) AS total, MAX(score) AS meilleur,
+                SUM(statut='nouvelle') AS nouvelles FROM offers WHERE statut != 'écartée'
+                GROUP BY {colonne} ORDER BY meilleur IS NULL, meilleur DESC, total DESC, nom""").fetchall()
+        return [dict(r) for r in rows]
+
+    # --- brouillons de candidature (phase 2b) ----------------------------
+    def add_brouillon(self, offer_id, d, edite=False, quand=None):
+        """Enregistre une nouvelle version du brouillon (les anciennes sont conservées). Retourne le numéro de version."""
+        version = (self.db.execute("SELECT MAX(version) FROM brouillons WHERE offer_id=?", (offer_id,)).fetchone()[0] or 0) + 1
+        self.db.execute(
+            """INSERT INTO brouillons (offer_id, version, objet, lettre, mail, points_cv, questions, avertissements,
+               modele, prompt_version, cree_le, edite) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (offer_id, version, d.get("objet", ""), d.get("lettre", ""), d.get("mail", ""), d.get("points_cv", ""),
+             d.get("questions", ""), d.get("avertissements", ""), d.get("modele", ""), d.get("prompt_version", ""),
+             quand or iso(utcnow()), int(bool(edite))))
+        self.db.commit()
+        return version
+
+    def brouillon(self, offer_id, version=None):
+        if version is None:
+            row = self.db.execute("SELECT * FROM brouillons WHERE offer_id=? ORDER BY version DESC LIMIT 1", (offer_id,)).fetchone()
+        else:
+            row = self.db.execute("SELECT * FROM brouillons WHERE offer_id=? AND version=?", (offer_id, version)).fetchone()
+        return dict(row) if row else None
+
+    def versions_brouillon(self, offer_id):
+        rows = self.db.execute("SELECT version, cree_le, edite FROM brouillons WHERE offer_id=? ORDER BY version DESC", (offer_id,))
+        return [dict(r) for r in rows]
+
+    def a_preparer(self, seuil, limit):
+        """Offres au-dessus du seuil, encore à traiter, qui n'ont pas de brouillon (meilleur score d'abord)."""
+        if limit <= 0:
+            return []
+        rows = self.db.execute(
+            """SELECT * FROM offers WHERE statut IN ('nouvelle','vue','intéressante') AND score >= ?
+               AND NOT EXISTS (SELECT 1 FROM brouillons b WHERE b.offer_id = offers.id)
+               ORDER BY score DESC, first_seen_at DESC, id DESC LIMIT ?""", (seuil, limit)).fetchall()
+        return [dict(r) for r in rows]
+
+    def brouillons_auto_depuis(self, iso_date):
+        return self.db.execute("SELECT COUNT(*) FROM brouillons WHERE edite=0 AND cree_le >= ?", (iso_date,)).fetchone()[0]
+
+    def avec_brouillon(self):
+        return {r[0] for r in self.db.execute("SELECT DISTINCT offer_id FROM brouillons")}

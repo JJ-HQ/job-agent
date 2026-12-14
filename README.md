@@ -24,6 +24,8 @@ mkdir -p data && cp /chemin/vers/cv.txt data/cv.txt   # CV en texte brut
 | `python -m jobagent nettoyer -v` | écarte les offres enregistrées qui ne respectent plus les règles de titre |
 | `python -m jobagent sources` | pour chaque source : activée ? clé présente (oui/NON) ? dernier succès, dernière erreur |
 | `python -m jobagent liste -n 20` | dernières offres enregistrées, avec score et statut |
+| `python -m jobagent preparer ID` / `preparer --auto` | prépare un brouillon de candidature (lettre, courriel, points du CV, questions) pour une offre, ou pour les meilleures offres sans brouillon |
+| `python -m jobagent web` / `web-password` | page web de consultation (service `jobagent-web`) / définit son mot de passe |
 | `python -m jobagent statut ID postulée` | change le statut d'une offre (nouvelle, vue, intéressante, écartée, postulée) |
 
 ## Ajouter un site qui utilise une clé d'API

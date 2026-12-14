@@ -26,6 +26,8 @@ DEFAULTS = {
         "profil_recherche": "",
     },
     "resume": {"meilleures_offres": 5, "score_minimum": 50},
+    "preparation": {"automatique": True, "seuil": 70, "max_par_jour": 5},
+    "web": {"hote": "0.0.0.0", "port": 8090, "session_heures": 12},
 }
 
 CONTRATS = {"tous", "CDI", "CDD", "intérim", "freelance", "stage", "alternance"}
@@ -59,6 +61,24 @@ def load_env(path):
     return env
 
 
+def set_env_value(path, key, value):
+    """Écrit CLE=valeur dans le fichier .env (remplace la ligne existante), droits 600. N'affiche rien."""
+    import os
+    p = Path(path)
+    lignes = p.read_text(encoding="utf-8").splitlines() if p.exists() else []
+    nouvelles, vu = [], False
+    for ligne in lignes:
+        if ligne.split("=", 1)[0].strip() == key:
+            nouvelles.append(f"{key}={value}")
+            vu = True
+        else:
+            nouvelles.append(ligne)
+    if not vu:
+        nouvelles.append(f"{key}={value}")
+    p.write_text("\n".join(nouvelles) + "\n", encoding="utf-8")
+    os.chmod(p, 0o600)
+
+
 def load_config(path):
     p = Path(path)
     if not p.exists():
@@ -84,5 +104,11 @@ def validate(cfg):
         raise ConfigError(f"recherche.contrats doit être parmi {sorted(CONTRATS)}")
     if r["teletravail"] not in TELETRAVAIL:
         raise ConfigError(f"recherche.teletravail doit être parmi {sorted(TELETRAVAIL)}")
+    pr = cfg["preparation"]
+    if not 0 <= pr["seuil"] <= 100 or pr["max_par_jour"] < 0:
+        raise ConfigError("preparation.seuil doit être entre 0 et 100 et max_par_jour >= 0")
+    w = cfg["web"]
+    if not isinstance(w["port"], int) or not 1024 <= w["port"] <= 65535:
+        raise ConfigError("web.port doit être un entier entre 1024 et 65535")
     if cfg["scoring"]["offres_max_par_jour"] < 1:
         raise ConfigError("scoring.offres_max_par_jour doit être >= 1")

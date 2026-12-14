@@ -1,0 +1,18 @@
+[Unit]
+Description=job-agent : page web (consultation)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=jobagent
+WorkingDirectory=/opt/jobagent
+ExecStart=/usr/bin/python3 -m jobagent web
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/jobagent/data
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

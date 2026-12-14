@@ -5,9 +5,10 @@ import os
 import sys
 from pathlib import Path
 
-from . import notify, scoring
+from . import notify, redaction, scoring
 from .check import run_checks
 from .config import load_config, load_env
+from . import errors
 from .errors import ConfigError
 from .run import run
 from .sources import SOURCES
@@ -44,6 +45,12 @@ def cmd_run(args):
         raise
     print(result["summary"])
     print(f"\n[{result['found']} trouvée(s), {result['new']} nouvelle(s), {result['scored']} scorée(s)]")
+    try:  # la préparation des brouillons ne doit jamais faire échouer la recherche du matin
+        n = redaction.preparer_auto(store, cv, cfg)
+        if n:
+            print(f"[{n} brouillon(s) de candidature préparé(s)]")
+    except Exception as exc:
+        print(f"[préparation des brouillons interrompue : {type(exc).__name__}]")
     return 0 if result["ok"] else 1
 
 
@@ -141,6 +148,62 @@ def cmd_liste(args):
     return 0
 
 
+def cmd_preparer(args):
+    """Prépare un brouillon pour une offre (ID), ou les meilleures offres sans brouillon (--auto)."""
+    cfg, _, db_path, cv_path = _load(args)
+    store = Store(db_path)
+    cv = cv_path.read_text(encoding="utf-8") if cv_path.exists() else ""
+    try:
+        if args.auto:
+            print(f"{redaction.preparer_auto(store, cv, cfg)} brouillon(s) préparé(s).")
+            return 0
+        if args.id is None:
+            print("Indiquer un identifiant d'offre ou --auto.", file=sys.stderr)
+            return 2
+        version = redaction.preparer(store, args.id, cv, cfg["scoring"])
+    except errors.ScoreError as exc:
+        print(f"Échec : {exc}", file=sys.stderr)
+        return 1
+    print(f"Brouillon enregistré (version {version}) : à relire sur la page web.")
+    return 0
+
+
+def cmd_web(args):
+    """Lance la page web (service systemd). Refuse de démarrer sans mot de passe défini."""
+    from . import auth, web
+    cfg, env, db_path, cv_path = _load(args)
+    if not env.get("WEB_PASSWORD_HASH"):
+        print("Aucun mot de passe : lancer d'abord « python -m jobagent web-password ».", file=sys.stderr)
+        return 2
+    Store(db_path).close()  # crée/migre la base avant d'écouter
+    secret = auth.load_secret(db_path.parent / "web_secret")
+    app = web.App(cfg, env, db_path, secret, cv_path=cv_path)
+    w = cfg["web"]
+    logging.getLogger("jobagent.web").info("page web sur %s:%s", w["hote"], w["port"])
+    web.serve(app, w["hote"], w["port"])
+    return 0
+
+
+def cmd_web_password(args):
+    """Définit le mot de passe de la page web (saisie masquée). Seule l'empreinte est enregistrée dans .env."""
+    import getpass
+    from . import auth
+    from .config import set_env_value
+    _, env_path, _, _ = _paths(args)
+    un = getpass.getpass("Nouveau mot de passe (12 caractères minimum, saisie masquée) : ")
+    if un != getpass.getpass("Confirmer : "):
+        print("Les deux saisies diffèrent : rien modifié.", file=sys.stderr)
+        return 1
+    try:
+        empreinte = auth.hash_password(un)
+    except ValueError as exc:
+        print(f"{exc} : rien modifié.", file=sys.stderr)
+        return 1
+    set_env_value(env_path, "WEB_PASSWORD_HASH", empreinte)
+    print("Mot de passe enregistré (empreinte seulement). Redémarrer le service : systemctl restart jobagent-web")
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="jobagent")
     parser.add_argument("--config", default="config.yml")
@@ -160,6 +223,12 @@ def main(argv=None):
     p.add_argument("id", type=int)
     p.add_argument("statut", choices=STATUTS)
     p.set_defaults(fn=cmd_statut)
+    p = sub.add_parser("preparer", help="prépare un brouillon de candidature (ID d'offre, ou --auto)")
+    p.add_argument("id", type=int, nargs="?")
+    p.add_argument("--auto", action="store_true")
+    p.set_defaults(fn=cmd_preparer)
+    sub.add_parser("web", help="lance la page web (phase 2a)").set_defaults(fn=cmd_web)
+    sub.add_parser("web-password", help="définit le mot de passe de la page web").set_defaults(fn=cmd_web_password)
     p = sub.add_parser("liste", help="dernières offres enregistrées")
     p.add_argument("-n", type=int, default=15)
     p.set_defaults(fn=cmd_liste)
