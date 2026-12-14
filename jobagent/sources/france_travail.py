@@ -1,6 +1,6 @@
 """France Travail : API officielle « Offres d'emploi » (https://francetravail.io), gratuite.
 
-- Authentification OAuth2 (client_credentials, scope api_offresdemploiv2), jeton gardé en mémoire.
+- Authentification OAuth2 (client_credentials, scopes api_offresdemploiv2 + o2dsoffre : la recherche exige les deux), jeton gardé en mémoire.
 - La recherche géographique se fait par code INSEE de commune + distance : le lieu des réglages
   est donc converti avec `recherche.communes_insee` (ex. {"Lens": "62498"}).
 - Les annonces contiennent le texte complet (contrairement à Adzuna).
@@ -20,7 +20,7 @@ USES_COMMUNES = True
 TOKEN_URL = "https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=%2Fpartenaire"
 SEARCH_URL = "https://api.francetravail.io/partenaire/offresdemploi/v2/offres/search"
 DETAIL_URL = "https://candidat.francetravail.fr/offres/recherche/detail/"
-SCOPE = "api_offresdemploiv2"
+SCOPE = "api_offresdemploiv2 o2dsoffre"
 CONTRACT_MAP = {"CDI": "CDI", "CDD": "CDD", "MIS": "intérim"}
 
 _token_cache = {}  # client_id -> (jeton, expiration monotonic)

@@ -131,3 +131,9 @@ def test_call_search_passes_communes_only_to_sources_that_use_them():
     call_search(Plain(), "q", "Lens", r, {})
     call_search(WithInsee(), "q", "Lens", r, {})
     assert got == {"plain": ("q", "Lens", 50, 14), "insee": {"Lens": "62498"}}
+
+
+def test_scope_demande_les_deux_droits():
+    """Régression du 14/12/2026 : la recherche répond 403 insufficient_scope sans o2dsoffre."""
+    from jobagent.sources import france_travail
+    assert set(france_travail.SCOPE.split()) == {"api_offresdemploiv2", "o2dsoffre"}
