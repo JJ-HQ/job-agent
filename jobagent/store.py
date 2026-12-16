@@ -4,7 +4,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .models import dedupe_key, url_key
-from .util import iso, utcnow
+from .util import iso, parse_dt, utcnow
 
 STATUTS = ("nouvelle", "vue", "intéressante", "écartée", "postulée", "réponse", "sans suite", "refusée")
 SUIVIS = ("postulée", "réponse", "sans suite", "refusée")  # offres qui apparaissent dans « Candidatures »
@@ -80,6 +80,10 @@ class Store:
         self.db.commit()
         return cur.lastrowid
 
+    def trouver(self, source, source_id):
+        row = self.db.execute("SELECT id FROM offers WHERE source=? AND source_id=?", (source, source_id)).fetchone()
+        return row["id"] if row else None
+
     def get(self, offer_id):
         row = self.db.execute("SELECT * FROM offers WHERE id=?", (offer_id,)).fetchone()
         return dict(row) if row else None
@@ -134,6 +138,20 @@ class Store:
                 FROM offers o WHERE o.statut IN ({marques})
                 ORDER BY postule_le IS NULL, postule_le DESC, o.id DESC""", SUIVIS).fetchall()
         return [dict(r) for r in rows]
+
+    def relances(self, delai_jours, now=None):
+        """Candidatures « postulée » sans changement de statut depuis au moins `delai_jours` jours (plus anciennes d'abord)."""
+        maintenant = now or utcnow()
+        sortie = []
+        for r in self.db.execute("SELECT * FROM offers WHERE statut='postulée'").fetchall():
+            o = dict(r)
+            depuis = parse_dt(o.get("statut_le"))
+            if depuis is None:
+                continue
+            o["jours"] = (maintenant - depuis).days
+            if o["jours"] >= delai_jours:
+                sortie.append(o)
+        return sorted(sortie, key=lambda o: -o["jours"])
 
     def nouvelles(self):
         return [dict(r) for r in self.db.execute("SELECT * FROM offers WHERE statut='nouvelle'")]

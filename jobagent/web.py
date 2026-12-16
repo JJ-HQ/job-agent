@@ -14,11 +14,14 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 import requests
 
+import re
+
 from . import auth, redaction
-from .errors import ScoreError
+from .errors import ScoreError, SourceError
+from .sources import bonne_boite
 from .scoring import ollama_chat
 from .store import STATUTS, SUIVIS, Store
-from .util import parse_dt
+from .util import iso, parse_dt, utcnow
 
 log = logging.getLogger("jobagent.web")
 Reponse = namedtuple("Reponse", "status headers body")
@@ -89,7 +92,9 @@ def ollama_ping(url):
 
 
 class App:
-    def __init__(self, cfg, env, db_path, secret, now=time.time, ping=ollama_ping, cv_path=None, chat=ollama_chat, lancer=None):
+    def __init__(self, cfg, env, db_path, secret, now=time.time, ping=ollama_ping, cv_path=None, chat=ollama_chat, lancer=None,
+                 post=requests.post, get=requests.get):
+        self.post, self.get, self.derniere_recherche = post, get, 0.0
         self.cfg, self.env, self.db_path, self.now, self.ping = cfg, env, db_path, now, ping
         self.cv_path, self.chat = cv_path, chat
         self.lancer = lancer or (lambda travail: threading.Thread(target=travail, daemon=True).start())
@@ -104,7 +109,7 @@ class App:
         nav = "".join(
             f'<a href="{href}"{" class=on" if actif == cle else ""}>{e(nom)}</a>'
             for cle, href, nom in (("traiter", "/", "À traiter"), ("offres", "/offres", "Toutes les offres"),
-                                   ("candidatures", "/candidatures", "Candidatures"),
+                                   ("candidatures", "/candidatures", "Candidatures"), ("entreprises", "/entreprises", "Entreprises"),
                                    ("groupes", "/groupes", "Par source / société"), ("systeme", "/systeme", "Système")))
         sortie = ""
         if nonce:
@@ -133,7 +138,17 @@ class App:
     def page_traiter(self, store, nonce):
         seuil = self.cfg["resume"]["score_minimum"]
         a_voir, sans = store.a_traiter(seuil), store.sans_score()
-        corps = f'<p class="mut">Offres au-dessus de {seuil}/100, pas encore écartées ni postulées.</p>'
+        delai = self.cfg.get("relances", {}).get("delai_jours", 10)
+        relances = store.relances(delai)
+        corps = ""
+        if relances:
+            corps += (f'<h2>À relancer ({len(relances)})</h2><p class="mut">Postulé il y a au moins {delai} jours, sans réponse '
+                      f'enregistrée. Après la relance, note-la sur la fiche ; sans suite, passe l\'offre en « sans suite ».</p>'
+                      + "".join(f'<div class="carte"><span class="sc b" title="jours depuis la candidature">{o["jours"]} j</span><div>'
+                                f'<a class="t" href="/offre/{o["id"]}">{e(o["title"])}</a>'
+                                f'<div class="mut">{e(o["company"])} · postulé le {quand(o["statut_le"])}</div></div></div>'
+                                for o in relances))
+        corps += f'<p class="mut">Offres au-dessus de {seuil}/100, pas encore écartées ni postulées.</p>'
         corps += "".join(self.carte(o) for o in a_voir) or '<p class="mut">Rien à traiter pour le moment.</p>'
         if sans:
             corps += "<h2>Sans score (modèle indisponible ou pas encore passé)</h2>" + "".join(self.carte(o) for o in sans)
@@ -259,7 +274,8 @@ class App:
                 return ""
             return f"<h2>{e(titre)}</h2><ul class=pts>" + "".join(f"<li>{e(i)}</li>" for i in items) + "</ul>"
         url = lien_sur(o["url"])
-        voir = f'<a href="{e(url)}" target="_blank" rel="noopener noreferrer">Ouvrir l\'offre d\'origine</a>' if url else ""
+        libelle_lien = "Fiche de l'entreprise" if o["source"] == "labonneboite" else "Ouvrir l'offre d'origine"
+        voir = f'<a href="{e(url)}" target="_blank" rel="noopener noreferrer">{libelle_lien}</a>' if url else ""
         csrf = self.sessions.csrf(nonce)
         boutons = "".join(
             f'<button name="statut" value="{e(st)}"{" class=p" if st == o["statut"] else ""}>{e(lib)}</button>'
@@ -300,6 +316,102 @@ class App:
         corps = ('<p class="mut">Tout ce qui a été marqué « J\'ai postulé », avec la date, ta note et la réponse reçue.</p>'
                  + (f"<table><tr><th>Postulé le</th><th>Offre</th><th>Statut</th><th>Notes</th></tr>{lignes}</table>" if lignes else vide))
         return self.page("Candidatures", corps, "candidatures", nonce)
+
+    # --- entreprises qui recrutent (La Bonne Boîte) -----------------------
+    def lieux_connus(self):
+        r, communes = self.cfg.get("recherche", {}), self.cfg.get("recherche", {}).get("communes_insee", {})
+        return [(nom, communes[nom]) for nom in r.get("lieux", []) if nom in communes]
+
+    def page_entreprises(self, nonce, resultats=None, erreur="", saisie=None, status=200):
+        saisie = saisie or {}
+        en = {"metiers": {}, "distance_km": 30, **self.cfg.get("entreprises", {})}
+        csrf = self.sessions.csrf(nonce)
+        opt_metier = "".join(f'<option value="{e(c)}"{" selected" if c == saisie.get("rome") else ""}>{e(c)} — {e(n)}</option>'
+                             for c, n in en["metiers"].items())
+        opt_lieu = "".join(f'<option value="{e(c)}"{" selected" if c == saisie.get("commune") else ""}>{e(n)} ({e(c)})</option>'
+                           for n, c in self.lieux_connus())
+        form = (f'<form class="f" method="post" action="/entreprises"><input type="hidden" name="csrf" value="{csrf}">'
+                + (f'<select name="rome_liste" aria-label="Métier">{opt_metier}</select>' if opt_metier else "")
+                + f'<input name="rome" maxlength="5" size="7" placeholder="code ROME" value="{e(saisie.get("rome_libre", ""))}" '
+                  f'title="ex. I1401 ; remplace le métier de la liste s\'il est rempli">'
+                + (f'<select name="commune_liste" aria-label="Lieu">{opt_lieu}</select>' if opt_lieu else "")
+                + f'<input name="commune" maxlength="5" size="7" placeholder="code INSEE" value="{e(saisie.get("commune_libre", ""))}" '
+                  f'title="5 chiffres ; remplace le lieu de la liste s\'il est rempli">'
+                + f'<input name="distance" type="number" min="1" max="100" style="width:6rem" '
+                  f'value="{e(saisie.get("distance", en["distance_km"]))}" aria-label="Distance en km">'
+                + '<button class="p">Chercher</button></form>')
+        corps = ('<p class="mut">Entreprises qui embauchent souvent sans publier d\'annonce (La Bonne Boîte, France Travail). '
+                 'La recherche ne part que lorsque tu cliques sur « Chercher » ; rien n\'est enregistré tant que tu ne choisis pas '
+                 'une entreprise. Le potentiel (0 à 100) estime la probabilité d\'embauche dans les 6 mois : '
+                 'il est souvent bas, même pour de bons candidats.</p>' + form)
+        if erreur:
+            corps += f'<p class="err">{e(erreur)}</p>'
+        if resultats is not None:
+            corps += (f'<p class="mut">{len(resultats)} entreprise(s), triées par potentiel d\'embauche.</p>'
+                      if resultats else '<p class="mut">Aucune entreprise trouvée pour ce métier et ce lieu.</p>')
+            for x in resultats:
+                champs = "".join(f'<input type="hidden" name="{k}" value="{e(v)}">' for k, v in (
+                    ("siret", x["siret"]), ("nom", x["nom"]), ("ville", x["ville"]), ("secteur", x["secteur"]),
+                    ("effectif", x["effectif"]), ("rome", saisie.get("rome", ""))))
+                pot = badge_score(None if x["potentiel"] is None else round(x["potentiel"]))
+                corps += (f'<div class="carte">{pot}<div><b>{e(x["nom"])}</b>'
+                          f'<div class="mut">{e(x["ville"])} · {e(x["effectif"])} · {e(x["secteur"])}</div>'
+                          f'<div>{"<span class=tag>fort potentiel</span>" if x["fort"] else ""}'
+                          f'<a href="{e(x["url"])}" target="_blank" rel="noopener noreferrer">Fiche de l\'entreprise</a></div>'
+                          f'<form method="post" action="/entreprises/spontanee"><input type="hidden" name="csrf" value="{csrf}">'
+                          f'{champs}<button>Candidature spontanée</button></form></div></div>')
+        return self.page("Entreprises qui recrutent", corps, "entreprises", nonce, status)
+
+    def recherche_entreprises(self, formulaire, nonce):
+        en = {"metiers": {}, "distance_km": 30, "max_resultats": 25, **self.cfg.get("entreprises", {})}
+        rome = (formulaire.get("rome") or formulaire.get("rome_liste") or "").strip().upper()
+        commune = (formulaire.get("commune") or formulaire.get("commune_liste") or "").strip().upper()
+        saisie = {"rome": rome, "commune": commune, "distance": formulaire.get("distance", ""),
+                  "rome_libre": formulaire.get("rome", ""), "commune_libre": formulaire.get("commune", "")}
+        try:
+            distance = int(formulaire.get("distance") or en["distance_km"])
+        except ValueError:
+            return self.page_entreprises(nonce, erreur="Distance invalide.", saisie=saisie, status=400)
+        if not (self.env.get("FRANCE_TRAVAIL_CLIENT_ID") and self.env.get("FRANCE_TRAVAIL_CLIENT_SECRET")):
+            return self.page_entreprises(nonce, erreur="Identifiants France Travail absents du fichier .env.", saisie=saisie, status=400)
+        with self.verrou:
+            maintenant = self.now()
+            if maintenant - self.derniere_recherche < 3:
+                return self.page_entreprises(nonce, erreur="Une recherche vient de partir : patienter quelques secondes.",
+                                             saisie=saisie, status=429)
+            self.derniere_recherche = maintenant
+        try:
+            resultats = bonne_boite.chercher(rome, commune, distance, self.env, en["max_resultats"], self.post, self.get)
+        except SourceError as exc:
+            return self.page_entreprises(nonce, erreur=str(exc), saisie=saisie, status=400)
+        except Exception as exc:  # jamais de détail technique dans la page
+            log.exception("recherche La Bonne Boîte")
+            return self.page_entreprises(nonce, erreur=f"Erreur inattendue ({type(exc).__name__}).", saisie=saisie, status=500)
+        log.info("recherche entreprises : %s résultat(s)", len(resultats))
+        return self.page_entreprises(nonce, resultats, saisie=saisie)
+
+    def candidature_spontanee(self, formulaire):
+        rome = (formulaire.get("rome") or "").strip().upper()
+        siret = (formulaire.get("siret") or "").strip()
+        nom = " ".join((formulaire.get("nom") or "").split())[:120]
+        if not (bonne_boite.ROME_RE.match(rome) and re.fullmatch(r"\d{14}", siret) and nom):
+            return Reponse(400, [("Content-Type", "text/plain")], b"requete invalide")
+        entreprise = {"siret": siret, "nom": nom, "ville": " ".join((formulaire.get("ville") or "").split())[:80],
+                      "secteur": " ".join((formulaire.get("secteur") or "").split())[:120],
+                      "effectif": " ".join((formulaire.get("effectif") or "").split())[:40], "url": bonne_boite.ANNUAIRE + siret}
+        metier = self.cfg.get("entreprises", {}).get("metiers", {}).get(rome, rome)
+        offre = bonne_boite.offre_spontanee(entreprise, rome, metier)
+        store = Store(self.db_path)
+        try:
+            existant = store.trouver(offre.source, offre.source_id)
+            if existant:
+                return self.redirige(f"/offre/{existant}?ok=deja")
+            offre_id = store.add(offre, iso(utcnow()))
+            store.set_statut(offre_id, "intéressante", note="Candidature spontanée (La Bonne Boîte)")
+        finally:
+            store.close()
+        log.info("candidature spontanée -> offre %s", offre_id)
+        return self.redirige(f"/offre/{offre_id}?ok=spont")
 
     def page_groupes(self, store, nonce, q):
         par = "societe" if q.get("par") == "societe" else "source"
@@ -378,6 +490,10 @@ class App:
                 return self.page("Requête refusée", "<p class=err>Jeton de sécurité invalide : recharger la page.</p>", "", nonce, 403)
             if chemin == "/logout":
                 return self.redirige("/login", self.en_tetes_session("", https, 0))
+            if chemin == "/entreprises":
+                return self.recherche_entreprises(formulaire, nonce)
+            if chemin == "/entreprises/spontanee":
+                return self.candidature_spontanee(formulaire)
             if chemin.startswith("/offre/") and chemin.endswith("/statut"):
                 return self.change_statut(chemin, formulaire)
             if chemin.startswith("/offre/") and chemin.endswith(("/preparer", "/brouillon")):
@@ -394,6 +510,8 @@ class App:
                 return self.page_offres(store, nonce, requete)
             if chemin == "/candidatures":
                 return self.page_candidatures(store, nonce)
+            if chemin == "/entreprises":
+                return self.page_entreprises(nonce)
             if chemin == "/groupes":
                 return self.page_groupes(store, nonce, requete)
             if chemin == "/systeme":
@@ -404,7 +522,9 @@ class App:
                     return self.export_brouillon(store, int(parties[2]), requete.get("v"))
                 if len(parties) == 3 and parties[2].isdigit():
                     version = int(requete["v"]) if requete.get("v", "").isdigit() else None
-                    message = {"1": "Statut mis à jour.", "prep": "Préparation lancée.", "ver": "Nouvelle version enregistrée."}.get(
+                    message = {"1": "Statut mis à jour.", "prep": "Préparation lancée.", "ver": "Nouvelle version enregistrée.",
+                               "spont": "Entreprise ajoutée à ta liste : prépare la candidature spontanée ci-dessous.",
+                               "deja": "Cette entreprise est déjà dans ta liste."}.get(
                         requete.get("ok", ""), "")
                     return self.page_offre(store, nonce, int(parties[2]), message, version)
             return self.page("Page introuvable", '<p><a href="/">Retour</a></p>', "", nonce, 404)

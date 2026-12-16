@@ -163,3 +163,15 @@ def test_preparation_auto_s_arrete_si_le_modele_est_injoignable():
     msgs = []
     assert redaction.preparer_auto(st, CV, cfg, panne, log=msgs.append) == 0
     assert len(msgs) == 2          # deux échecs, puis arrêt (pas cinq)
+
+
+def test_prompts_candidature_spontanee():
+    from jobagent import redaction as r
+    offre = {"source": "labonneboite", "title": "Candidature spontanée — Maintenance", "company": "ACME", "location": "Lens",
+             "contract": "inconnu", "description": "Candidature spontanée : aucune annonce n'est publiée."}
+    assert "SPONTANÉE" in r.prompt_lettre("cv", offre) and "SPONTANÉE" in r.prompt_mail("cv", offre)
+    assert "aucune annonce" in r.prompt_lettre("cv", offre)
+    classique = dict(offre, source="adzuna")
+    assert "SPONTANÉE" not in r.prompt_lettre("cv", classique)
+    res = r.rediger(offre, "CV Dupont", {"modele": "m", "ollama_url": "u"}, chat=lambda *a: '{"lettre": "x"}')
+    assert res["objet"] == "Candidature spontanée — Maintenance"      # pas de « Candidature : Candidature spontanée »

@@ -390,3 +390,97 @@ def test_sans_modele_regle(ctx, tmp_path):
     c = connexion(app)
     rep = app.dispatch("POST", f"/offre/{ids['Technicien Support']}/preparer", {}, {"csrf": csrf_de(app, c)}, c, "1.2.3.4")
     assert rep.status == 409 and "Aucun modèle" in texte(rep)
+
+
+# --- Entreprises qui recrutent (La Bonne Boîte) -------------------------------------------------
+def ctx_entreprises(app, tmp_path, reponses=None):
+    from tests.helpers import FakeResponse, fixture
+    app.env.update(FRANCE_TRAVAIL_CLIENT_ID="ID-X", FRANCE_TRAVAIL_CLIENT_SECRET="SECRET-X")
+    app.cfg.update(recherche={"lieux": ["Lens"], "communes_insee": {"Lens": "62498"}},
+                   entreprises={"metiers": {"I1401": "Maintenance informatique"}, "distance_km": 30, "max_resultats": 25})
+    appels = []
+    app.post = lambda url, data, timeout: FakeResponse({"access_token": "T", "expires_in": 1500})
+    app.get = lambda url, params, headers, timeout: (appels.append(params), FakeResponse(reponses or fixture("bonne_boite.json")))[1]
+    return appels
+
+
+def test_entreprises_exige_connexion_et_csrf(ctx, tmp_path):
+    app, _ = ctx
+    assert app.dispatch("GET", "/entreprises", {}, {}, {}, "1.2.3.4").status == 303
+    assert app.dispatch("POST", "/entreprises", {}, {"rome": "I1401"}, {}, "1.2.3.4").status == 303
+    c = connexion(app)
+    assert app.dispatch("POST", "/entreprises", {}, {"csrf": "faux"}, c, "1.2.3.4").status == 403
+    assert app.dispatch("POST", "/entreprises/spontanee", {}, {"csrf": "faux"}, c, "1.2.3.4").status == 403
+
+
+def test_get_entreprises_n_appelle_pas_l_api(ctx, tmp_path):
+    app, _ = ctx
+    appels = ctx_entreprises(app, tmp_path)
+    c = connexion(app)
+    rep = app.dispatch("GET", "/entreprises", {}, {}, c, "1.2.3.4")
+    assert rep.status == 200 and "Lens (62498)" in texte(rep) and "I1401 — Maintenance informatique" in texte(rep) and appels == []
+
+
+def test_recherche_affiche_les_entreprises_triees(ctx, tmp_path):
+    app, _ = ctx
+    appels = ctx_entreprises(app, tmp_path)
+    c = connexion(app)
+    rep = app.dispatch("POST", "/entreprises", {}, {"csrf": csrf_de(app, c), "rome_liste": "I1401", "commune_liste": "62498", "distance": "30"}, c, "1.2.3.4")
+    t = texte(rep)
+    assert rep.status == 200 and len(appels) == 1 and appels[0]["rome"] == "I1401"
+    assert t.index("GRANDE SOCIETE INFO") < t.index("PETITE ENTREPRISE") and "fort potentiel" in t
+    assert "SECRET-X" not in t and "T</" not in t
+
+
+def test_recherche_limitee_dans_le_temps(ctx, tmp_path):
+    app, _ = ctx
+    appels = ctx_entreprises(app, tmp_path)
+    c = connexion(app)
+    f = {"csrf": csrf_de(app, c), "rome_liste": "I1401", "commune_liste": "62498"}
+    assert app.dispatch("POST", "/entreprises", {}, f, c, "1.2.3.4").status == 200
+    assert app.dispatch("POST", "/entreprises", {}, f, c, "1.2.3.4").status == 429 and len(appels) == 1
+
+
+def test_recherche_erreurs_sans_appel_ou_lisibles(ctx, tmp_path):
+    app, _ = ctx
+    appels = ctx_entreprises(app, tmp_path)
+    c = connexion(app)
+    rep = app.dispatch("POST", "/entreprises", {}, {"csrf": csrf_de(app, c), "rome": "zz", "commune": "62498"}, c, "1.2.3.4")
+    assert rep.status == 400 and "code ROME invalide" in texte(rep) and appels == []
+
+
+def test_candidature_spontanee_cree_une_offre_une_seule_fois(ctx, tmp_path):
+    app, _ = ctx
+    ctx_entreprises(app, tmp_path)
+    c = connexion(app)
+    f = {"csrf": csrf_de(app, c), "siret": "12345678901234", "nom": "GRANDE <b>SOCIETE</b>", "ville": "Lens", "secteur": "Info",
+         "effectif": "50 à 99 salariés", "rome": "I1401"}
+    rep = app.dispatch("POST", "/entreprises/spontanee", {}, f, c, "1.2.3.4")
+    assert rep.status == 303
+    lieu = dict(rep.headers)["Location"]
+    assert lieu.endswith("?ok=spont")
+    page = texte(app.dispatch("GET", lieu.split("?")[0], {"ok": "spont"}, {}, c, "1.2.3.4"))
+    assert "Candidature spontanée — Maintenance informatique" in page and "&lt;b&gt;SOCIETE" in page and "<b>SOCIETE" not in page
+    assert "Fiche de l'entreprise" in page and "intéressante" in page
+    rep2 = app.dispatch("POST", "/entreprises/spontanee", {}, f, c, "1.2.3.4")
+    assert dict(rep2.headers)["Location"] == lieu.replace("spont", "deja")
+
+
+def test_candidature_spontanee_refuse_les_donnees_invalides(ctx, tmp_path):
+    app, _ = ctx
+    c = connexion(app)
+    for f in ({"siret": "1", "nom": "X", "rome": "I1401"}, {"siret": "12345678901234", "nom": "", "rome": "I1401"},
+              {"siret": "12345678901234", "nom": "X", "rome": "zz"}):
+        assert app.dispatch("POST", "/entreprises/spontanee", {}, {**f, "csrf": csrf_de(app, c)}, c, "1.2.3.4").status == 400
+
+
+def test_page_a_traiter_montre_les_relances(ctx):
+    from datetime import datetime, timedelta, timezone
+    app, ids = ctx
+    s = Store(app.db_path)
+    ancien = (datetime.now(timezone.utc) - timedelta(days=12)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    s.set_statut(ids["Technicien Réseau"], "postulée", quand=ancien)
+    s.close()
+    c = connexion(app)
+    t = texte(app.dispatch("GET", "/", {}, {}, c, "1.2.3.4"))
+    assert "À relancer (1)" in t and "12 j" in t

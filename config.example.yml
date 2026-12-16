@@ -48,3 +48,16 @@ preparation:
   automatique: true       # après le « run », prépare un brouillon pour les meilleures offres (2 à 4 min chacune)
   seuil: 70               # score minimum pour une préparation automatique
   max_par_jour: 5
+
+# Page « Entreprises » (La Bonne Boîte, France Travail) : candidatures spontanées. Recherche lancée par clic uniquement.
+# Codes ROME à vérifier sur francetravail.io ou dans la page (champ « code ROME » : accepte aussi un code non listé).
+entreprises:
+  metiers: {"I1401": "Maintenance informatique et bureautique", "M1810": "Production et exploitation de systèmes d'information"}
+  distance_km: 30
+  max_resultats: 25
+
+# Phase 2c
+relances:
+  delai_jours: 10         # une candidature « postulée » sans changement depuis ce délai apparaît dans « À relancer » (page + Telegram, puis chaque semaine)
+sauvegarde:
+  garder: 14              # copies quotidiennes de jobs.db (data/sauvegardes/), les plus récentes sont gardées

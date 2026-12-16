@@ -86,9 +86,11 @@ def run(cfg, env, store, *, sources=None, score_fn=None, send_fn=None, ping_fn=N
 
     # 7-8 : résumé
     rows = store.get_many(new_ids)
+    delai = cfg.get("relances", {}).get("delai_jours", 10)
     text = notify.format_summary(
         now.strftime("%d/%m/%Y"), rows,
         cfg["resume"]["meilleures_offres"], cfg["resume"]["score_minimum"], errors, notes,
+        relances=notify.lignes_relances(store.relances(delai, now), delai),
     )
     sent = True
     try:

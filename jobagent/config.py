@@ -27,6 +27,9 @@ DEFAULTS = {
     },
     "resume": {"meilleures_offres": 5, "score_minimum": 50},
     "preparation": {"automatique": True, "seuil": 70, "max_par_jour": 5},
+    "relances": {"delai_jours": 10},
+    "sauvegarde": {"garder": 14},
+    "entreprises": {"metiers": {}, "distance_km": 30, "max_resultats": 25},
     "web": {"hote": "0.0.0.0", "port": 8090, "session_heures": 12},
 }
 
@@ -107,6 +110,17 @@ def validate(cfg):
     pr = cfg["preparation"]
     if not 0 <= pr["seuil"] <= 100 or pr["max_par_jour"] < 0:
         raise ConfigError("preparation.seuil doit être entre 0 et 100 et max_par_jour >= 0")
+    if not isinstance(cfg["relances"]["delai_jours"], int) or not 1 <= cfg["relances"]["delai_jours"] <= 120:
+        raise ConfigError("relances.delai_jours doit être un entier entre 1 et 120")
+    if not isinstance(cfg["sauvegarde"]["garder"], int) or not 1 <= cfg["sauvegarde"]["garder"] <= 365:
+        raise ConfigError("sauvegarde.garder doit être un entier entre 1 et 365")
+    en = cfg["entreprises"]
+    if not isinstance(en["metiers"], dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in en["metiers"].items()):
+        raise ConfigError("entreprises.metiers doit être une table {code ROME: libellé}")
+    if not isinstance(en["distance_km"], int) or not 1 <= en["distance_km"] <= 100:
+        raise ConfigError("entreprises.distance_km doit être un entier entre 1 et 100")
+    if not isinstance(en["max_resultats"], int) or not 1 <= en["max_resultats"] <= 50:
+        raise ConfigError("entreprises.max_resultats doit être un entier entre 1 et 50")
     w = cfg["web"]
     if not isinstance(w["port"], int) or not 1024 <= w["port"] <= 65535:
         raise ConfigError("web.port doit être un entier entre 1024 et 65535")

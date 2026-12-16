@@ -5,7 +5,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import notify, redaction, scoring
+from . import notify, redaction, sauvegarde, scoring
 from .check import run_checks
 from .config import load_config, load_env
 from . import errors
@@ -51,7 +51,20 @@ def cmd_run(args):
             print(f"[{n} brouillon(s) de candidature préparé(s)]")
     except Exception as exc:
         print(f"[préparation des brouillons interrompue : {type(exc).__name__}]")
+    try:  # copie quotidienne de la base : jamais bloquante non plus
+        copie = sauvegarde.sauvegarder(db_path, cfg["sauvegarde"]["garder"])
+        if copie:
+            print(f"[base copiée : {copie.name}]")
+    except Exception as exc:
+        print(f"[copie de la base impossible : {type(exc).__name__}]")
     return 0 if result["ok"] else 1
+
+
+def cmd_sauvegarder(args):
+    cfg, _env, db_path, _cv = _load(args)
+    copie = sauvegarde.sauvegarder(db_path, cfg["sauvegarde"]["garder"])
+    print(f"Base copiée : {copie}" if copie else "Aucune base à copier.")
+    return 0
 
 
 def cmd_check(args):
@@ -210,6 +223,7 @@ def main(argv=None):
     parser.add_argument("--env", default=".env")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run", help="recherche, score, résumé Telegram").set_defaults(fn=cmd_run)
+    sub.add_parser("sauvegarder", help="copie la base dans data/sauvegardes/").set_defaults(fn=cmd_sauvegarder)
     sub.add_parser("check", help="vérifie l'installation").set_defaults(fn=cmd_check)
     sub.add_parser("sources", help="état et clés des sources").set_defaults(fn=cmd_sources)
     p = sub.add_parser("nettoyer", help="écarte les offres enregistrées hors règles de titre")

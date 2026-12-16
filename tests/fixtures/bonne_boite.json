@@ -1,0 +1,14 @@
+{
+  "hits": 3,
+  "params": {"citycode": ["62498"], "rome": ["I1401"], "page": 1, "page_size": 25},
+  "items": [
+    {"city": "Lens", "citycode": "62498", "company_name": "PETITE ENTREPRISE", "headcount_max": "5", "headcount_min": "3",
+     "hiring_potential": 2.42, "is_high_potential": false, "naf": "4781Z", "naf_label": "Commerce de détail", "postcode": "62300",
+     "rome": "I1401", "siret": "30509416100034"},
+    {"city": "Lens", "citycode": "62498", "company_name": "GRANDE SOCIETE INFO", "headcount_max": "99", "headcount_min": "50",
+     "hiring_potential": 84.79816172242519, "is_high_potential": true, "naf": "6202A", "naf_label": "Conseil en systèmes et logiciels informatiques",
+     "postcode": "62300", "rome": "I1401", "siret": "12345678901234"},
+    {"city": "Lens", "company_name": "SANS SIRET", "hiring_potential": 50, "siret": "abc"},
+    {"city": "Lens", "company_name": "", "hiring_potential": 50, "siret": "11111111111111"}
+  ]
+}

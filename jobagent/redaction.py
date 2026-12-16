@@ -52,11 +52,16 @@ def _liste(valeur, maxi=8):
     return sortie[:maxi]
 
 
+def spontanee(offre):
+    return offre.get("source") == "labonneboite"
+
+
 def _contexte(cv, offre):
+    entete = "ENTREPRISE (candidature spontanée, aucune annonce publiée)" if spontanee(offre) else "OFFRE"
     return f"""=== CV (seule source de faits sur le candidat) ===
 {cv[:CV_MAX]}
 
-=== OFFRE ===
+=== {entete} ===
 Intitulé : {offre['title']}
 Entreprise : {offre['company']}
 Lieu : {offre['location'] or 'non précisé'}
@@ -73,7 +78,21 @@ REGLES = """Règles impératives :
 - Réponds UNIQUEMENT par un objet JSON, sans texte autour."""
 
 
+SPONTANEE = """Il s'agit d'une candidature SPONTANÉE : aucune annonce n'existe. Ne prétends pas répondre à une offre ou à une
+annonce, ne cite aucun poste ouvert, aucun besoin précis ni aucune information sur l'entreprise autre que celles fournies.
+Propose de se rendre disponible pour un échange. Ne mentionne ni « potentiel d'embauche » ni score."""
+
+
 def prompt_lettre(cv, offre):
+    if spontanee(offre):
+        return f"""Tu rédiges une lettre de candidature spontanée courte.
+{REGLES}
+{SPONTANEE}
+Format : {{"lettre": "<texte de 150 à 250 mots, en paragraphes séparés par des retours à la ligne>"}}
+La lettre mentionne le nom de l'entreprise et le métier visé, relie 2 ou 3 éléments précis du CV à ce métier,
+et se termine par une formule de politesse.
+
+{_contexte(cv, offre)}"""
     return f"""Tu rédiges une lettre de motivation courte pour répondre à une offre d'emploi.
 {REGLES}
 Format : {{"lettre": "<texte de 150 à 250 mots, en paragraphes séparés par des retours à la ligne>"}}
@@ -86,6 +105,7 @@ et se termine par une formule de politesse.
 def prompt_mail(cv, offre):
     return f"""Tu rédiges le courriel d'accompagnement d'une candidature (la lettre et le CV sont en pièces jointes).
 {REGLES}
+{SPONTANEE if spontanee(offre) else ""}
 Format : {{"mail": "<4 à 6 lignes : salutation, une phrase sur l'offre, mention des pièces jointes, formule de politesse>"}}
 
 {_contexte(cv, offre)}"""
@@ -177,7 +197,8 @@ def rediger(offre, cv, scoring_cfg, chat=ollama_chat):
         valeur, av = _generer(nom, prompt, extraire, offre, cv, chat, scoring_cfg)
         parties[nom] = valeur
         avertissements += av
-    return {"objet": f"Candidature : {offre['title']}",
+    objet = offre["title"] if spontanee(offre) else f"Candidature : {offre['title']}"
+    return {"objet": objet,
             "lettre": parties["lettre"] or "", "mail": parties["mail"] or "",
             "points_cv": "\n".join(parties["points_cv"] or []), "questions": "\n".join(parties["questions"] or []),
             "avertissements": "\n".join(avertissements),

@@ -43,3 +43,16 @@ python -m pytest
 ```
 
 Les tests utilisent des réponses d'API fictives, aucun accès réseau. Les premiers essais réels (vraies clés, Ollama, Telegram) se font avec `check`.
+
+## Entreprises qui recrutent (La Bonne Boîte)
+
+Page « Entreprises » : choisir un métier (code ROME) et un lieu (code INSEE), puis « Chercher ». Source : API La Bonne Boîte v2
+de France Travail (même client OAuth2 que les offres, scope `api_labonneboitev2 search office`, accès libre sur francetravail.io).
+La licence exige qu'un appel corresponde à une demande d'un utilisateur : la recherche ne part donc **que sur clic**, jamais en tâche planifiée.
+« Candidature spontanée » crée une entrée (source `labonneboite`, statut « intéressante ») et réutilise la fiche, le journal et les brouillons.
+Réglages : bloc `entreprises:` de `config.yml`.
+
+## Rappels et copie de la base (phase 2c)
+
+- **Relances** : une offre « postulée » sans changement de statut depuis `relances.delai_jours` (10 par défaut) apparaît en tête de la page « À traiter » et dans le résumé Telegram le jour où elle atteint le délai, puis chaque semaine. Pour l'arrêter : la passer en « réponse » ou « sans suite » sur sa fiche.
+- **Copie de la base** : à la fin de chaque `run` (donc chaque matin), `data/jobs.db` est copiée dans `data/sauvegardes/jobs-AAAAMMJJ.db` (API de sauvegarde de SQLite, contrôle d'intégrité, droits 600, `sauvegarde.garder` copies conservées). À la main : `python3 -m jobagent sauvegarder`. Restaurer = arrêter `jobagent-web`, remplacer `data/jobs.db` par une copie, redémarrer.
