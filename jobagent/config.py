@@ -18,7 +18,8 @@ DEFAULTS = {
         "titre_requis": [],
         "communes_insee": {},
     },
-    "sources": {"adzuna": True, "jooble": False, "france_travail": False},
+    "sources": {"adzuna": True, "jooble": False, "france_travail": False, "mail_alertes": False},
+    "alertes_mail": {},
     "scoring": {
         "ollama_url": "http://localhost:11434",
         "modele": "",
@@ -121,6 +122,13 @@ def validate(cfg):
         raise ConfigError("entreprises.distance_km doit être un entier entre 1 et 100")
     if not isinstance(en["max_resultats"], int) or not 1 <= en["max_resultats"] <= 50:
         raise ConfigError("entreprises.max_resultats doit être un entier entre 1 et 50")
+    am = cfg["alertes_mail"]
+    if not isinstance(am, dict):
+        raise ConfigError("alertes_mail doit être une table")
+    if "port" in am and (not isinstance(am["port"], int) or not 1 <= am["port"] <= 65535):
+        raise ConfigError("alertes_mail.port doit être un entier entre 1 et 65535")
+    if "max_mails" in am and (not isinstance(am["max_mails"], int) or not 1 <= am["max_mails"] <= 500):
+        raise ConfigError("alertes_mail.max_mails doit être un entier entre 1 et 500")
     w = cfg["web"]
     if not isinstance(w["port"], int) or not 1024 <= w["port"] <= 65535:
         raise ConfigError("web.port doit être un entier entre 1024 et 65535")

@@ -27,6 +27,14 @@ sources:
   adzuna: true
   jooble: false           # couverture France insuffisante (essai réel du 25/11) : à ne réactiver que si l'API s'améliore
   france_travail: true    # API officielle : texte complet des annonces, filtre par distance
+  mail_alertes: false     # alertes e-mail Indeed/Meteojob lues en lecture seule (voir bloc alertes_mail, identifiants dans .env)
+
+# Boîte IMAP dédiée aux alertes (identifiants : ALERTES_IMAP_USER et ALERTES_IMAP_PASSWORD dans .env)
+alertes_mail:
+  serveur: mail.infomaniak.com
+  port: 993
+  dossier: INBOX
+  authserv: mx.infomaniak.com   # seul ce serveur est cru pour attester la signature DKIM de l'expéditeur
 
 scoring:
   ollama_url: "http://192.168.20.224:11434"

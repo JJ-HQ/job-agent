@@ -142,6 +142,24 @@ def cmd_sources(args):
     return 0
 
 
+def cmd_mail(args):
+    """Lit la boîte d'alertes (lecture seule) et montre ce qui serait importé, sans rien enregistrer."""
+    from .sources import mail_alertes
+    from .util import redact, secrets_from
+    cfg, env, _, _ = _load(args)
+    missing = [v for v in mail_alertes.ENV if not env.get(v)]
+    if missing:
+        print("Réglage manquant dans .env : " + ", ".join(missing), file=sys.stderr)
+        return 2
+    try:
+        for ligne in mail_alertes.diagnostic(cfg, env):
+            print(ligne)
+    except errors.SourceError as exc:
+        print(redact(exc, secrets_from(env)), file=sys.stderr)
+        return 1
+    return 0
+
+
 def cmd_statut(args):
     _, _, db_path, _ = _load(args)
     try:
@@ -225,6 +243,7 @@ def main(argv=None):
     sub.add_parser("run", help="recherche, score, résumé Telegram").set_defaults(fn=cmd_run)
     sub.add_parser("sauvegarder", help="copie la base dans data/sauvegardes/").set_defaults(fn=cmd_sauvegarder)
     sub.add_parser("check", help="vérifie l'installation").set_defaults(fn=cmd_check)
+    sub.add_parser("mail", help="lit la boîte d'alertes (lecture seule), sans rien enregistrer").set_defaults(fn=cmd_mail)
     sub.add_parser("sources", help="état et clés des sources").set_defaults(fn=cmd_sources)
     p = sub.add_parser("nettoyer", help="écarte les offres enregistrées hors règles de titre")
     p.add_argument("-v", "--verbose", action="store_true")

@@ -24,6 +24,19 @@ def collect(cfg, env, store, sources, secrets, now, sleep):
             errors[name] = "clé manquante : " + ", ".join(missing)
             store.source_error(name, errors[name], iso(now))
             continue
+        if getattr(module, "ONCE", False):
+            try:
+                offers, warnings = module.fetch(cfg, env)
+            except Exception as exc:
+                errors[name] = redact(exc, secrets)
+                store.source_error(name, errors[name], iso(now))
+                log.warning("%s : %s", name, errors[name])
+                continue
+            found.extend(offers)
+            store.source_ok(name, len(offers), iso(now))
+            if warnings:
+                errors[name] = "partiel : " + redact("; ".join(warnings), secrets)
+            continue
         count, successes, first_error = 0, 0, None
         for query in r["intitules"]:
             for place in r["lieux"]:

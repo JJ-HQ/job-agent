@@ -32,6 +32,10 @@ def run_checks(cfg, env, cv_path, get=requests.get, sources=None):
             add(f"source {name}", False, "clé manquante : " + ", ".join(missing))
             continue
         try:
+            if getattr(module, "ONCE", False):
+                offers, warnings = module.fetch(cfg, env)
+                add(f"source {name}", True, f"{len(offers)} offre(s) dans la boîte" + (" · " + "; ".join(warnings) if warnings else ""))
+                continue
             offers = call_search(module, r["intitules"][0], r["lieux"][0], r, env)
             add(f"source {name}", True, f"{len(offers)} offre(s) pour « {r['intitules'][0]} »")
         except Exception as exc:

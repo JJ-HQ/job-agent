@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 # Variables qui contiennent des secrets : leurs valeurs ne doivent jamais apparaître
 # dans un journal, un message d'erreur ou un message Telegram.
 SECRET_NAMES = (
+    "ALERTES_IMAP_USER",
+    "ALERTES_IMAP_PASSWORD",
     "ADZUNA_APP_ID",
     "ADZUNA_APP_KEY",
     "JOOBLE_API_KEY",
